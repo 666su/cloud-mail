@@ -37,3 +37,9 @@
 
 本仓库不包含任何个人部署信息（域名、D1/KV ID、jwt 密钥、Telegram 凭证等）。
 本地部署请自行创建 `wrangler.deploy.toml`（已在 `.gitignore` 中忽略）。
+
+默认的 `mail-worker/wrangler.toml` 没有填写 D1/KV 绑定。为避免 Cloudflare
+Workers Builds 在推送后自动用它覆盖线上 Worker、导致绑定丢失，`[build]`
+命令会检测 `WORKERS_CI` 环境变量并拒绝在 Workers Builds 中部署。请使用包含
+完整绑定的 `wrangler.deploy.toml` 手动部署，或在 Workers Builds 中配置正确的
+部署命令与绑定。
