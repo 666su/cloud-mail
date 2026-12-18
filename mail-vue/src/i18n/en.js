@@ -228,7 +228,7 @@ const en = {
     otherEmailDesc: 'Emails can be forwarded to an external address, but must be verified via Cloudflare.',
     otherEmailInputDesc: 'Separate multiple email addresses with commas',
     forwardingRulesDesc: 'Rule-based forwarding only forwards mail received by the selected users',
-    ruleUsersInputDesc: 'User emails, separated by commas',
+    ruleUsersInputDesc: 'User emails or recipient addresses, separated by commas',
     ruleEmailsInputDesc: 'Separate multiple email addresses with commas',
     resendTokenList: 'Token list',
     domain: 'Domain',

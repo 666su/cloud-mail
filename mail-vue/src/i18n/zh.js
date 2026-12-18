@@ -228,7 +228,7 @@ const zh = {
     otherEmailDesc: '可以将邮件转到其他服务商邮箱，需要在cloudflare验证邮箱',
     otherEmailInputDesc: '多个邮箱用, 分开',
     forwardingRulesDesc: '规则转发只转发所选用户收到的邮件',
-    ruleUsersInputDesc: '用户邮箱，多个用, 分开',
+    ruleUsersInputDesc: '用户邮箱或收件邮箱，多个用, 分开',
     ruleEmailsInputDesc: '多个邮箱用, 分开',
     resendTokenList: 'Token 列表',
     domain: '域名',

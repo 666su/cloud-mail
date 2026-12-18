@@ -1085,9 +1085,12 @@ const emailService = {
 	},
 
 	// 规则转发：只按所属用户登录邮箱匹配，名单仍存在 rule_email。
-	matchForwardRule({ ruleEmail, userEmail }) {
-		const users = String(ruleEmail || '').split(',').map(item => item.trim().toLowerCase()).filter(Boolean);
-		return !!(userEmail && users.includes(String(userEmail).toLowerCase()));
+	matchForwardRule({ ruleEmail, userEmail, recipient }) {
+		const rules = String(ruleEmail || '').split(',').map(item => item.trim().toLowerCase()).filter(Boolean);
+		const candidates = [userEmail, recipient]
+			.filter(Boolean)
+			.map(item => String(item).trim().toLowerCase());
+		return candidates.some(item => rules.includes(item));
 	},
 
 	//站内邮件不经过 email 事件，在这里按转发规则推送
@@ -1103,7 +1106,8 @@ const emailService = {
 			const userEmailById = Object.fromEntries(userRows.map(row => [row.userId, row.email]));
 			emailRowList = emailRowList.filter(emailRow => this.matchForwardRule({
 				ruleEmail,
-				userEmail: userEmailById[emailRow.userId]
+				userEmail: userEmailById[emailRow.userId],
+				recipient: emailRow.toEmail
 			}));
 		}
 
