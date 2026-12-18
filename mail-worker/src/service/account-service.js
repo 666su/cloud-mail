@@ -5,6 +5,7 @@ import userService from './user-service';
 import emailService from './email-service';
 import orm from '../entity/orm';
 import account from '../entity/account';
+import accountGroup from '../entity/account-group';
 import { and, asc, eq, gt, inArray, count, sql, ne, or, lt, desc } from 'drizzle-orm';
 import {accountConst, isDel, settingConst} from '../const/entity-const';
 import settingService from './setting-service';
@@ -55,6 +56,14 @@ const accountService = {
 
 		if (accountRow) {
 			throw new BizError(t('isRegAccount'));
+		}
+
+		if (email.includes('+')) {
+			const baseEmail = emailUtils.getBaseEmail(email);
+			const baseAccount = await this.selectByEmailIncludeDel(c, baseEmail);
+			if (!baseAccount || baseAccount.userId !== userId) {
+				throw new BizError(t('notOwner'));
+			}
 		}
 
 		const userRow = await userService.selectById(c, userId);
@@ -140,6 +149,17 @@ const accountService = {
 			.all();
 	},
 
+	async allList(c, userId) {
+		return orm(c).select().from(account).where(
+			and(
+				eq(account.userId, userId),
+				eq(account.isDel, isDel.NORMAL)
+			)
+		)
+			.orderBy(desc(account.sort), asc(account.accountId))
+			.all();
+	},
+
 	async delete(c, params, userId) {
 
 		let { accountId } = params;
@@ -153,6 +173,12 @@ const accountService = {
 
 		if (accountRow.userId !== user.userId) {
 			throw new BizError(t('noUserAccount'));
+		}
+
+		const { syncDelete } = await settingService.query(c);
+		if (syncDelete === settingConst.syncDelete.OPEN) {
+			await this.physicsDelete(c, { accountId });
+			return;
 		}
 
 		await orm(c).update(account).set({ isDel: isDel.DELETE }).where(
@@ -202,7 +228,7 @@ const accountService = {
 	},
 
 	async restoreByEmail(c, email) {
-		await orm(c).update(account).set({isDel: isDel.NORMAL}).where(eq(account.email, email)).run();
+		await orm(c).update(account).set({isDel: isDel.NORMAL}).where(sql`${account.email} COLLATE NOCASE = ${email}`).run();
 	},
 
 	async restoreByUserId(c, userId) {
@@ -215,6 +241,142 @@ const accountService = {
 			throw new BizError(t('usernameLengthLimit'));
 		}
 		await orm(c).update(account).set({name}).where(and(eq(account.userId, userId),eq(account.accountId, accountId))).run();
+	},
+
+	async groupList(c, userId) {
+		return orm(c).select().from(accountGroup)
+			.where(eq(accountGroup.userId, userId))
+			.orderBy(asc(accountGroup.sort), asc(accountGroup.groupId))
+			.all();
+	},
+
+	async groupAdd(c, params, userId) {
+		const name = String(params.name ?? '').trim();
+		if (!name) {
+			throw new BizError(t('emptyGroupName'));
+		}
+		if (name.length > 30) {
+			throw new BizError(t('groupNameLengthLimit'));
+		}
+		const exist = await orm(c).select().from(accountGroup)
+			.where(and(eq(accountGroup.userId, userId), eq(accountGroup.name, name)))
+			.get();
+		if (exist) {
+			throw new BizError(t('groupNameExists'));
+		}
+		return await orm(c).insert(accountGroup).values({ name, userId }).returning().get();
+	},
+
+	async groupRename(c, params, userId) {
+		const groupId = Number(params.groupId);
+		const name = String(params.name ?? '').trim();
+		if (!groupId) {
+			throw new BizError(t('groupNotExist'));
+		}
+		if (!name) {
+			throw new BizError(t('emptyGroupName'));
+		}
+		if (name.length > 30) {
+			throw new BizError(t('groupNameLengthLimit'));
+		}
+		const groupRow = await orm(c).select().from(accountGroup)
+			.where(and(eq(accountGroup.userId, userId), eq(accountGroup.groupId, groupId)))
+			.get();
+		if (!groupRow) {
+			throw new BizError(t('groupNotExist'));
+		}
+		const exist = await orm(c).select().from(accountGroup)
+			.where(and(eq(accountGroup.userId, userId), eq(accountGroup.name, name), ne(accountGroup.groupId, groupId)))
+			.get();
+		if (exist) {
+			throw new BizError(t('groupNameExists'));
+		}
+		await orm(c).update(accountGroup).set({ name })
+			.where(and(eq(accountGroup.userId, userId), eq(accountGroup.groupId, groupId)))
+			.run();
+	},
+
+	async groupDelete(c, params, userId) {
+		const groupId = Number(params.groupId);
+		if (!groupId) {
+			return;
+		}
+		await orm(c).update(account).set({ groupId: 0 })
+			.where(and(eq(account.userId, userId), eq(account.groupId, groupId)))
+			.run();
+		await orm(c).delete(accountGroup)
+			.where(and(eq(accountGroup.userId, userId), eq(accountGroup.groupId, groupId)))
+			.run();
+	},
+
+	async setGroup(c, params, userId) {
+		const accountId = Number(params.accountId);
+		const groupId = Number(params.groupId ?? 0);
+		if (groupId > 0) {
+			const groupRow = await orm(c).select().from(accountGroup)
+				.where(and(eq(accountGroup.userId, userId), eq(accountGroup.groupId, groupId)))
+				.get();
+			if (!groupRow) {
+				throw new BizError(t('groupNotExist'));
+			}
+		}
+		await orm(c).update(account).set({ groupId })
+			.where(and(eq(account.userId, userId), eq(account.accountId, accountId)))
+			.run();
+	},
+
+	async setGroupBatch(c, params, userId) {
+		const groupId = Number(params.groupId ?? 0);
+		const accountIds = Array.isArray(params.accountIds)
+			? params.accountIds.map(Number).filter(id => Number.isInteger(id) && id > 0)
+			: [];
+		if (accountIds.length === 0) {
+			return;
+		}
+		if (groupId > 0) {
+			const groupRow = await orm(c).select().from(accountGroup)
+				.where(and(eq(accountGroup.userId, userId), eq(accountGroup.groupId, groupId)))
+				.get();
+			if (!groupRow) {
+				throw new BizError(t('groupNotExist'));
+			}
+		}
+		await orm(c).update(account).set({ groupId })
+			.where(and(eq(account.userId, userId), inArray(account.accountId, accountIds)))
+			.run();
+	},
+
+	async setOrder(c, params, userId) {
+		const list = Array.isArray(params.accounts) ? params.accounts : [];
+		const rows = [];
+		const groupIds = new Set();
+		for (const item of list) {
+			const accountId = Number(item?.accountId);
+			const groupId = Number(item?.groupId ?? 0);
+			if (!Number.isInteger(accountId) || accountId <= 0) continue;
+			if (!Number.isInteger(groupId) || groupId < 0) continue;
+			rows.push({ accountId, groupId });
+			if (groupId > 0) groupIds.add(groupId);
+		}
+		if (rows.length === 0) {
+			return;
+		}
+		if (groupIds.size > 0) {
+			const groups = await orm(c).select({ groupId: accountGroup.groupId }).from(accountGroup)
+				.where(and(eq(accountGroup.userId, userId), inArray(accountGroup.groupId, [...groupIds])))
+				.all();
+			if (groups.length !== groupIds.size) {
+				throw new BizError(t('groupNotExist'));
+			}
+		}
+		const total = rows.length;
+		const statements = rows.map((row, index) =>
+			c.env.db.prepare('UPDATE account SET sort = ?, group_id = ? WHERE account_id = ? AND user_id = ?')
+				.bind(total - index, row.groupId, row.accountId, userId)
+		);
+		for (let i = 0; i < statements.length; i += 50) {
+			await c.env.db.batch(statements.slice(i, i + 50));
+		}
 	},
 
 	async allAccount(c, params) {
@@ -262,7 +424,7 @@ const accountService = {
 		const userRow = await userService.selectById(c, userId);
 		const mainAccountRow = await accountService.selectByEmailIncludeDel(c, userRow.email);
 		let mainSort = mainAccountRow.sort === 0 ? 2 : mainAccountRow.sort + 1;
-		await orm(c).update(account).set({ sort: mainSort }).where(eq(account.email, userRow.email )).run();
+		await orm(c).update(account).set({ sort: mainSort }).where(eq(account.accountId, mainAccountRow.accountId)).run();
 		await orm(c).update(account).set({ sort: mainSort - 1 }).where(and(eq(account.accountId, accountId),eq(account.userId,userId))).run();
 	}
 };

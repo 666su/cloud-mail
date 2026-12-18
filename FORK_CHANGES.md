@@ -1,0 +1,39 @@
+# 相对上游的改动
+
+上游仓库：https://github.com/maillab/cloud-mail
+
+本仓库基于上游 `main`（v3.6.1 及之后提交，包含自动初始化数据库、图片代理修复等）。
+
+## 账号分组与排序
+
+- `account` 表增加 `group_id`，新增 `account_group` 表；分组归属于用户，支持先创建空分组。
+- 新增接口：
+  - `GET /account/allList`
+  - `GET /account/groupList`
+  - `POST /account/groupAdd`
+  - `PUT /account/groupRename`
+  - `DELETE /account/groupDelete`
+  - `PUT /account/setGroup`
+  - `PUT /account/setGroupBatch`
+  - `PUT /account/setOrder`
+- 左侧账号栏支持：
+  - 分组标题折叠/展开
+  - 按邮箱搜索
+  - 新建、重命名、删除分组
+  - 勾选多个邮箱批量设置分组
+  - 长按账号卡片约 0.4 秒后拖动排序；拖到分组标题可移入该分组
+- 数据库变更在首次请求时自动执行（`SETTING_VERSION = 302`）。
+
+## Telegram 推送加固
+
+- 单条消息内容过长时截断
+- HTML 解析失败时降级为纯文本 / 极简文本重试
+- `chat_id` 去空白并过滤空值
+- 生成查看链接失败不阻断推送
+- `web_app` 按钮仅在 URL 为 `https` 时使用
+- 保留上游 v3.6 的 Telegram XSS 修复和邮件图片代理预览
+
+## 部署说明
+
+本仓库不包含任何个人部署信息（域名、D1/KV ID、jwt 密钥、Telegram 凭证等）。
+本地部署请自行创建 `wrangler.deploy.toml`（已在 `.gitignore` 中忽略）。

@@ -25,3 +25,12 @@ mail-vue/node_modules
 mail-vue/dist
 .wrangler
 .venv
+git-tools.js
+
+# local deployment / personal data (never commit)
+wrangler.deploy.toml
+wrangler.local*.toml
+.dev.vars
+*.dev.vars
+.dsh-ops/
+_backup/
