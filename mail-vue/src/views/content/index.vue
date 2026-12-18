@@ -43,7 +43,8 @@
             <el-alert v-if="email.status === 5" :closable="false" :title="$t('delayed')" class="email-msg" type="warning" show-icon />
           </div>
           <el-scrollbar class="htm-scrollbar" :class="!email.attList?.length ? 'bottom-distance' : ''">
-            <ShadowHtml class="shadow-html" :html="formatImage(email.content)" v-if="email.content" />
+            <ShadowHtml class="shadow-html" :html="formatImage(email.content)" v-if="email.content"
+                        :codes="verificationCodes" :copy-hint="$t('copyCode')" @code-copied="onCodeCopied" />
             <pre v-else class="email-text" >{{email.text}}</pre>
           </el-scrollbar>
           <div class="att" v-if="email.attList?.length > 0">
@@ -100,6 +101,7 @@ import {allEmailDelete} from "@/request/all-email.js";
 import {useUiStore} from "@/store/ui.js";
 import {useI18n} from "vue-i18n";
 import {EmailUnreadEnum} from "@/enums/email-enum.js";
+import {extractVerificationCodes} from "@/utils/email-code.js";
 const { t } = useI18n()
 
 const uiStore = useUiStore();
@@ -124,6 +126,29 @@ const email = computed(() => emailStore.contentData.email || {
 })
 
 const ccText = computed(() => formateReceive(email.value.cc))
+
+const verificationCodes = computed(() => extractVerificationCodes({
+  subject: email.value.subject,
+  text: email.value.text,
+  html: email.value.content,
+  aiCode: email.value.code
+}))
+
+function onCodeCopied(result) {
+  if (result?.ok) {
+    ElMessage({
+      message: t('copySuccessMsg'),
+      type: 'success',
+      plain: true
+    })
+  } else {
+    ElMessage({
+      message: t('copyFailMsg'),
+      type: 'error',
+      plain: true
+    })
+  }
+}
 
 const sentViaEmail = computed(() => {
   const raw = String(email.value.senderEmail || '').trim()

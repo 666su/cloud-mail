@@ -5,8 +5,9 @@
 </template>
 
 <script setup>
-import { ref, onMounted, watch } from 'vue'
+import { ref, onMounted, onBeforeUnmount, watch } from 'vue'
 import { sanitizeEmailHtml } from '@/utils/email-html.js'
+import { buildCodeMatchers, findCodeMatches } from '@/utils/email-code.js'
 
 const BLOCKED_TAGS = new Set(['SCRIPT', 'IFRAME', 'OBJECT', 'EMBED', 'LINK', 'META', 'BASE', 'FRAME'])
 
@@ -48,14 +49,41 @@ const HOST_CSS = `
     max-width: 100%;
     height: auto !important;
   }
+
+  .email-code-copy {
+    cursor: pointer !important;
+    color: inherit !important;
+    background: rgba(14, 112, 223, 0.1) !important;
+    border-bottom: 1px dashed #0E70DF !important;
+    border-radius: 4px !important;
+    padding: 0 2px !important;
+  }
+
+  .email-code-copy:hover {
+    background: rgba(14, 112, 223, 0.2) !important;
+  }
+
+  .email-code-copy:active {
+    background: rgba(14, 112, 223, 0.3) !important;
+  }
 `
 
 const props = defineProps({
   html: {
     type: String,
     required: true
+  },
+  codes: {
+    type: Array,
+    default: () => []
+  },
+  copyHint: {
+    type: String,
+    default: ''
   }
 })
+
+const emit = defineEmits(['code-copied'])
 
 const container = ref(null)
 const contentBox = ref(null)
@@ -84,8 +112,97 @@ function updateContent() {
     content.appendChild(document.importNode(node, true))
   }
   content.querySelectorAll('script,iframe,object,embed,link,meta,base,frame').forEach((node) => node.remove())
+  wrapVerificationCodes(content)
 
   shadowRoot.replaceChildren(style, content)
+}
+
+function wrapVerificationCodes(root) {
+  const matchers = buildCodeMatchers(props.codes)
+  if (matchers.numeric.size === 0 && matchers.alnum.length === 0) return
+
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode(node) {
+      const parent = node.parentElement
+      if (!parent) return NodeFilter.FILTER_REJECT
+      if (!node.nodeValue || !node.nodeValue.trim()) return NodeFilter.FILTER_REJECT
+      if (parent.closest('a,button,textarea,input,select,option,script,style,title,noscript,template,svg,math,.email-code-copy')) {
+        return NodeFilter.FILTER_REJECT
+      }
+      return NodeFilter.FILTER_ACCEPT
+    }
+  })
+  const nodes = []
+  while (walker.nextNode()) {
+    nodes.push(walker.currentNode)
+  }
+
+  for (const node of nodes) {
+    const matches = findCodeMatches(node.nodeValue, matchers)
+    if (matches.length === 0) continue
+    const fragment = document.createDocumentFragment()
+    let lastIndex = 0
+    for (const match of matches) {
+      if (match.start > lastIndex) {
+        fragment.appendChild(document.createTextNode(node.nodeValue.slice(lastIndex, match.start)))
+      }
+      const span = document.createElement('span')
+      span.className = 'email-code-copy'
+      span.dataset.code = match.code
+      span.textContent = node.nodeValue.slice(match.start, match.end)
+      if (props.copyHint) span.title = props.copyHint
+      fragment.appendChild(span)
+      lastIndex = match.end
+    }
+    if (lastIndex < node.nodeValue.length) {
+      fragment.appendChild(document.createTextNode(node.nodeValue.slice(lastIndex)))
+    }
+    node.parentNode.replaceChild(fragment, node)
+  }
+}
+
+async function writeClipboard(text) {
+  if (navigator.clipboard && window.isSecureContext) {
+    try {
+      await navigator.clipboard.writeText(text)
+      return
+    } catch (e) {
+      // 继续尝试兼容方案
+    }
+  }
+  const textarea = document.createElement('textarea')
+  textarea.value = text
+  textarea.setAttribute('readonly', '')
+  textarea.style.position = 'fixed'
+  textarea.style.top = '-9999px'
+  textarea.style.opacity = '0'
+  document.body.appendChild(textarea)
+  textarea.select()
+  let ok = false
+  try {
+    ok = document.execCommand('copy')
+  } finally {
+    textarea.remove()
+  }
+  if (!ok) {
+    throw new Error('copy failed')
+  }
+}
+
+async function handleShadowClick(event) {
+  const target = event.target
+  if (!(target instanceof Element)) return
+  const el = target.closest('.email-code-copy')
+  if (!el) return
+  event.preventDefault()
+  event.stopPropagation()
+  const code = el.dataset.code || ''
+  try {
+    await writeClipboard(code)
+    emit('code-copied', { code, ok: true })
+  } catch (e) {
+    emit('code-copied', { code, ok: false })
+  }
 }
 
 function autoScale() {
@@ -109,11 +226,16 @@ function autoScale() {
 
 onMounted(() => {
   shadowRoot = container.value.attachShadow({ mode: 'open' })
+  shadowRoot.addEventListener('click', handleShadowClick)
   updateContent()
   autoScale()
 })
 
-watch(() => props.html, () => {
+onBeforeUnmount(() => {
+  shadowRoot?.removeEventListener('click', handleShadowClick)
+})
+
+watch(() => [props.html, props.codes], () => {
   updateContent()
   autoScale()
 })
